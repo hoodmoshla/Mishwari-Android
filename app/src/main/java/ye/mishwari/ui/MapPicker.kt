@@ -52,9 +52,15 @@ import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.annotations.PolygonOptions
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import ye.mishwari.data.Place
 
 @Composable
@@ -97,13 +103,18 @@ fun MapPicker(
     var selectedPoint by remember(initialLatitude, initialLongitude) { mutableStateOf(initialPoint) }
     val loadController = remember { MapLoadController() }
     val mapAttempt = loadController.attempt
+    // Tile provider with automatic fallback: if the default OSM tiles are
+    // unreachable from this network, switch to CARTO instead of a black map.
+    var providerIndex by remember { mutableStateOf(0) }
+    val tileProvider = MapTileSources.ALL[providerIndex]
+    val mapStyleJson = remember(tileProvider) { MapTileSources.styleJson(tileProvider) }
 
     // Consume MapView's saved bundle before creating the native view. A provider below
     // writes it back into the host's SavedStateRegistry during Activity state saving.
     val restoredMapState = remember(savedStateRegistry) {
         savedStateRegistry.consumeRestoredStateForKey(MAP_VIEW_STATE_KEY)
     }
-    val mapViewResult = remember(context, restoredMapState, mapAttempt) {
+    val mapViewResult = remember(context, restoredMapState, mapAttempt, providerIndex) {
         runCatching {
             MapLibreOsmInitialization.initialize(context.applicationContext)
             MapView(context).apply {
@@ -130,7 +141,7 @@ fun MapPicker(
                         showSelection(point)
                         true
                     }
-                    map.setStyle(Style.Builder().fromJson(OSM_RASTER_STYLE)) {
+                    map.setStyle(Style.Builder().fromJson(mapStyleJson)) {
                         styleReady = true
                         loadController.styleLoaded(mapAttempt)
                         selectedPoint?.let(::showSelection)
@@ -147,6 +158,36 @@ fun MapPicker(
     LaunchedEffect(loadController, mapView, mapAttempt) {
         if (mapView == null) {
             loadController.mapFailed(mapAttempt, mapViewResult.exceptionOrNull()?.localizedMessage)
+        }
+    }
+
+    fun switchToFallbackProvider() {
+        if (providerIndex == 0) {
+            providerIndex = 1
+            loadController.retry()
+        }
+    }
+
+    // A failed or timed-out load retries once with the fallback tile provider
+    // instead of leaving a black map with no explanation.
+    LaunchedEffect(loadController.phase) {
+        if ((loadController.phase == MapLoadPhase.FAILED || loadController.phase == MapLoadPhase.TIMED_OUT) &&
+            providerIndex == 0
+        ) {
+            switchToFallbackProvider()
+        }
+    }
+
+    // Probe the default tile host in parallel with the first load: on networks
+    // where tile.openstreetmap.org is blocked, switch early instead of waiting
+    // for the 25s load timeout while the user stares at a black map.
+    LaunchedEffect(Unit) {
+        val client = MapLibreOsmInitialization.httpClient() ?: return@LaunchedEffect
+        if (providerIndex == 0 && loadController.phase != MapLoadPhase.LOADED) {
+            val reachable = probeTile(client, MapTileSources.probeTileUrl(MapTileSources.OSM))
+            if (!reachable && providerIndex == 0 && loadController.phase != MapLoadPhase.LOADED) {
+                switchToFallbackProvider()
+            }
         }
     }
 
@@ -259,7 +300,11 @@ fun MapPicker(
                                 shape = MaterialTheme.shapes.small,
                             ) {
                                 Text(
-                                    if (loadController.phase == MapLoadPhase.LOADING_STYLE) "جارٍ تهيئة عرض الخريطة…" else "تم تحميل النمط؛ جارٍ انتظار تحميل بلاطات OpenStreetMap…",
+                                    when {
+                                        loadController.phase == MapLoadPhase.LOADING_STYLE -> "جارٍ تهيئة عرض الخريطة…"
+                                        providerIndex == 1 -> "تعذّر الوصول إلى بلاطات OpenStreetMap من شبكتك؛ نستخدم مزود بلاطات بديلاً (CARTO)…"
+                                        else -> "تم تحميل النمط؛ جارٍ انتظار تحميل بلاطات OpenStreetMap…"
+                                    },
                                     modifier = Modifier.padding(12.dp),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
@@ -310,7 +355,7 @@ fun MapPicker(
                                 shape = MaterialTheme.shapes.small,
                             ) {
                                 Text(
-                                    text = "© OpenStreetMap contributors",
+                                    text = tileProvider.attribution,
                                     modifier = Modifier
                                         .clickable { runCatching { uriHandler.openUri(OSM_COPYRIGHT_URL) } }
                                         .padding(horizontal = 8.dp, vertical = 5.dp),
@@ -321,6 +366,14 @@ fun MapPicker(
                         }
                     }
 
+                    if (selectedPoint != null && loadController.phase != MapLoadPhase.LOADED) {
+                        Text(
+                            "سيُفعّل زر الاعتماد بعد تحميل الخريطة والتأكد من النقطة؛ لا تعتمد موقعاً لم تره.",
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -330,7 +383,7 @@ fun MapPicker(
                         }
                         Button(
                             onClick = { selectedPoint?.let { onPick(it.latitude, it.longitude) } },
-                            enabled = selectedPoint != null,
+                            enabled = selectedPoint != null && loadController.phase == MapLoadPhase.LOADED,
                             modifier = Modifier.weight(1f),
                         ) {
                             Text("اعتماد الموقع")
@@ -353,13 +406,18 @@ internal fun TripMapPreview(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var mapFailed by remember { mutableStateOf(false) }
+    var previewProviderIndex by remember { mutableStateOf(0) }
+    val previewProvider = MapTileSources.ALL[previewProviderIndex]
+    val previewStyleJson = remember(previewProvider) { MapTileSources.styleJson(previewProvider) }
+    var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    var styleReady by remember { mutableStateOf(false) }
     val validTargets = remember(targets) {
         targets.mapNotNull { place ->
             validPoint(place.latitude, place.longitude)?.let { place to it }
         }
     }
     val currentPoint = remember(currentLocation) { validPoint(currentLocation?.first, currentLocation?.second) }
-    val mapViewResult = remember(context) {
+    val mapViewResult = remember(context, previewProviderIndex) {
         runCatching {
             MapLibreOsmInitialization.initialize(context.applicationContext)
             MapView(context).apply {
@@ -415,41 +473,58 @@ internal fun TripMapPreview(
         }
     }
 
-    LaunchedEffect(mapView, validTargets, currentPoint, geofencePlaceIds) {
+    // Load the style once per MapView; later data changes only refresh the
+    // markers and polygons instead of reloading the style and all tiles.
+    LaunchedEffect(mapView) {
+        styleReady = false
+        mapRef = null
         mapView?.getMapAsync { map ->
-            map.setStyle(Style.Builder().fromJson(OSM_RASTER_STYLE)) {
-                map.clear()
-                val focus = validTargets.firstOrNull()?.second ?: currentPoint ?: YEMEN_OVERVIEW
-                map.cameraPosition = CameraPosition.Builder()
-                    .target(focus)
-                    .zoom(if (validTargets.isNotEmpty()) 13.0 else if (currentPoint != null) 13.0 else 5.3)
-                    .build()
-                validTargets.forEach { (place, point) ->
-                    val isGeofence = place.id in geofencePlaceIds
-                    val radius = place.radiusMeters.takeIf { it.isFinite() }?.coerceIn(100f, 20000f) ?: 500f
-                    if (isGeofence) map.addPolygon(
-                        PolygonOptions()
-                            .addAll(circlePoints(point, radius))
-                            .fillColor(android.graphics.Color.argb(56, 7, 148, 71))
-                            .strokeColor(android.graphics.Color.argb(205, 0, 107, 69)),
-                    )
-                    map.addMarker(
-                        MarkerOptions()
-                            .position(point)
-                            .title(if (isGeofence) "${place.name} · نقطة تنبيه" else "${place.name} · وجهة مختارة")
-                            .snippet(if (isGeofence) "نطاق التنبيه ${radius.toInt()} متر" else "الموقع محدد، ولا يوجد تنبيه نشط لهذه النقطة."),
-                    )
-                }
-                currentPoint?.let { point ->
-                    map.addMarker(MarkerOptions().position(point).title("موقعك عند آخر تحديث"))
-                }
-            }
+            mapRef = map
+            map.setStyle(Style.Builder().fromJson(previewStyleJson)) { styleReady = true }
+        }
+    }
+
+    // If the primary tiles fail, retry once with the fallback provider.
+    LaunchedEffect(mapFailed) {
+        if (mapFailed && previewProviderIndex == 0) {
+            mapFailed = false
+            previewProviderIndex = 1
+        }
+    }
+
+    LaunchedEffect(mapRef, styleReady, validTargets, currentPoint, geofencePlaceIds) {
+        val map = mapRef ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        map.clear()
+        val focus = validTargets.firstOrNull()?.second ?: currentPoint ?: YEMEN_OVERVIEW
+        map.cameraPosition = CameraPosition.Builder()
+            .target(focus)
+            .zoom(if (validTargets.isNotEmpty()) 13.0 else if (currentPoint != null) 13.0 else 5.3)
+            .build()
+        validTargets.forEach { (place, point) ->
+            val isGeofence = place.id in geofencePlaceIds
+            val radius = place.radiusMeters.takeIf { it.isFinite() }?.coerceIn(100f, 20000f) ?: 500f
+            if (isGeofence) map.addPolygon(
+                PolygonOptions()
+                    .addAll(circlePoints(point, radius))
+                    .fillColor(android.graphics.Color.argb(56, 7, 148, 71))
+                    .strokeColor(android.graphics.Color.argb(205, 0, 107, 69)),
+            )
+            map.addMarker(
+                MarkerOptions()
+                    .position(point)
+                    .title(if (isGeofence) "${place.name} · نقطة تنبيه" else "${place.name} · وجهة مختارة")
+                    .snippet(if (isGeofence) "نطاق التنبيه ${radius.toInt()} متر" else "الموقع محدد، ولا يوجد تنبيه نشط لهذه النقطة."),
+            )
+        }
+        currentPoint?.let { point ->
+            map.addMarker(MarkerOptions().position(point).title("موقعك عند آخر تحديث"))
         }
     }
 
     Box(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))) {
         if (mapView != null) {
-            AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+            ReplaceableAndroidView(mapView, modifier = Modifier.fillMaxSize())
         } else {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Box(contentAlignment = Alignment.Center) {
@@ -516,46 +591,42 @@ private const val OSM_USER_AGENT = "Mishwari/0.1.0 (Android; ye.mishwari)"
 
 private object MapLibreOsmInitialization {
     @Volatile private var initialized = false
+    @Volatile private var client: OkHttpClient? = null
+
     fun initialize(context: Context) {
         if (initialized) return
         synchronized(this) {
             if (initialized) return
             MapLibre.getInstance(context)
-            org.maplibre.android.module.http.HttpRequestUtil.setOkHttpClient(
-                okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
-                    val request = chain.request()
-                    val outgoing = if (request.url.host == "tile.openstreetmap.org")
-                        request.newBuilder().header("User-Agent", OSM_USER_AGENT).build() else request
-                    chain.proceed(outgoing)
-                }.build()
-            )
+            val builtClient = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                val outgoing = if (request.url.host == "tile.openstreetmap.org" ||
+                    request.url.host == "basemaps.cartocdn.com"
+                ) {
+                    request.newBuilder().header("User-Agent", OSM_USER_AGENT).build()
+                } else request
+                chain.proceed(outgoing)
+            }.build()
+            org.maplibre.android.module.http.HttpRequestUtil.setOkHttpClient(builtClient)
+            client = builtClient
             initialized = true
         }
     }
+
+    /** Shared client, also used to probe tile-provider reachability before switching. */
+    fun httpClient(): OkHttpClient? = client
 }
 
 // Approximate Yemen overview camera only; it is not a destination or selected location.
 private val YEMEN_OVERVIEW = LatLng(15.5, 47.5)
 
-private val OSM_RASTER_STYLE = """
-    {
-      "version": 8,
-      "sources": {
-        "openstreetmap": {
-          "type": "raster",
-          "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-          "tileSize": 256,
-          "attribution": "© OpenStreetMap contributors"
-        }
-      },
-      "layers": [
-        {
-          "id": "openstreetmap-raster",
-          "type": "raster",
-          "source": "openstreetmap",
-          "minzoom": 0,
-          "maxzoom": 19
-        }
-      ]
+/** One tile request with a short timeout; false means the provider is unreachable from this network. */
+private suspend fun probeTile(client: OkHttpClient, url: String): Boolean = withContext(Dispatchers.IO) {
+    try {
+        val probeClient = client.newBuilder().callTimeout(6, TimeUnit.SECONDS).build()
+        val request = Request.Builder().url(url).header("User-Agent", OSM_USER_AGENT).build()
+        probeClient.newCall(request).execute().use { it.isSuccessful }
+    } catch (_: Exception) {
+        false
     }
-""".trimIndent()
+}
