@@ -260,7 +260,7 @@ class GeoReceiver : BroadcastReceiver() {
         }
     }
 
-    /** Persist geometry and rearm only this place\u0027s visit when its fence moves. */
+    /** Persist geometry and rearm only this place visit when its fence moves. */
     private fun syncGeometry(context: Context, placeId: String, candidate: GeoPolicy.Candidate) {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val suffix = keySuffix(placeId)
