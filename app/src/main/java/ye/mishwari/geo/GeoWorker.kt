@@ -52,11 +52,19 @@ class GeoWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
             val snapshot = dao.snapshot()
             val settings = snapshot.settings.associate { it.key to it.value }
             val travelPlaceId = settings[TRAVEL_PLACE_SETTING]?.takeIf { it.isNotBlank() }
-            val selected = GeoPolicy.select(GeoPolicy.fromData(snapshot.places, snapshot.errands, travelPlaceId), travelPlaceId)
+            val selection = GeoPolicy.selectWithOverflow(GeoPolicy.fromData(snapshot.places, snapshot.errands, travelPlaceId), travelPlaceId)
+            val selected = selection.selected
             val currentFingerprint = fingerprint(selected)
             val forceReconcile = inputData.getBoolean(INPUT_FORCE_RECONCILE, false)
             if (!forceReconcile && settings[GEO_FINGERPRINT_SETTING] == currentFingerprint) {
-                dao.putSetting(AppSetting(key = GEO_STATUS_SETTING, value = "active:${selected.size}"))
+                // Nothing changed, but a boot/provider recovery that asked for a
+                // rearm must not be skipped by this early return, or a stale
+                // inside flag would survive the recovery that was meant to clear it.
+                if (inputData.getBoolean(INPUT_REARM_SELECTED, false)) {
+                    GeoReceiver.rearmSelected(context, selected.mapTo(HashSet()) { it.id })
+                }
+                runCatching { GeoReceiver().deliverDeferred(context) }
+                dao.putSetting(AppSetting(key = GEO_STATUS_SETTING, value = geoStatusValue(selected.size, selection.excludedByLimit)))
                 return Result.success()
             }
 
@@ -74,13 +82,16 @@ class GeoWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
                 withTimeout(GOOGLE_TASK_TIMEOUT_MILLIS) { transport.addAll(selected) }
             }
             dao.putSetting(AppSetting(key = GEO_FINGERPRINT_SETTING, value = currentFingerprint))
-            dao.putSetting(AppSetting(key = GEO_STATUS_SETTING, value = "active:${selected.size}"))
+            dao.putSetting(AppSetting(key = GEO_STATUS_SETTING, value = geoStatusValue(selected.size, selection.excludedByLimit)))
+            runCatching { GeoReceiver().deliverDeferred(context) }
             Result.success()
         } catch (timeout: TimeoutCancellationException) {
-            runCatching {
-                MishwariDatabase.get(context).dao().putSetting(AppSetting(key = GEO_STATUS_SETTING, value = "error:timeout"))
-            }
-            if (runAttemptCount < 3) Result.retry() else Result.failure()
+            if (runAttemptCount < 3) {
+                runCatching {
+                    MishwariDatabase.get(context).dao().putSetting(AppSetting(key = GEO_STATUS_SETTING, value = "error:timeout"))
+                }
+                Result.retry()
+            } else finalFailure(context, "timeout")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (security: SecurityException) {
@@ -90,16 +101,31 @@ class GeoWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
             runCatching { MishwariDatabase.get(context).dao().putSetting(AppSetting(key = GEO_STATUS_SETTING, value = "permission_required:security_exception")) }
             Result.success()
         } catch (failure: GeoFenceTransportException) {
-            val status = "error:google:${failure.statusCode}:${failure.statusName}"
-            runCatching { MishwariDatabase.get(context).dao().putSetting(AppSetting(key = GEO_STATUS_SETTING, value = status)) }
-            if (runAttemptCount < 3) Result.retry() else Result.failure()
+            if (runAttemptCount < 3) {
+                runCatching { MishwariDatabase.get(context).dao().putSetting(AppSetting(key = GEO_STATUS_SETTING, value = "error:google:${failure.statusCode}:${failure.statusName}")) }
+                Result.retry()
+            } else finalFailure(context, "google:${failure.statusCode}:${failure.statusName}")
         } catch (failure: Exception) {
-            runCatching {
-                MishwariDatabase.get(context).dao().putSetting(AppSetting(key = GEO_STATUS_SETTING, value = "error:${failure.javaClass.simpleName}"))
-            }
-            if (runAttemptCount < 3) Result.retry() else Result.failure()
+            if (runAttemptCount < 3) {
+                runCatching {
+                    MishwariDatabase.get(context).dao().putSetting(AppSetting(key = GEO_STATUS_SETTING, value = "error:${failure.javaClass.simpleName}"))
+                }
+                Result.retry()
+            } else finalFailure(context, failure.javaClass.simpleName)
         }
     }
+
+    /** Final reconcile failure: visible status plus a 30-minute follow-up instead of silence until the 6h cycle. */
+    private suspend fun finalFailure(context: Context, detail: String): Result {
+        runCatching {
+            MishwariDatabase.get(context).dao().putSetting(AppSetting(key = GEO_STATUS_SETTING, value = "error_final:$detail"))
+        }
+        runCatching { GeoScheduler.scheduleDelayed(context) }
+        return Result.failure()
+    }
+
+    private fun geoStatusValue(activeCount: Int, excludedByLimit: Int): String =
+        if (excludedByLimit > 0) "active:$activeCount+excluded:$excludedByLimit" else "active:$activeCount"
 
     private fun permissionProblem(context: Context): String? {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {

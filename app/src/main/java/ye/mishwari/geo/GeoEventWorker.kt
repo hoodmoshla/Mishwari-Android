@@ -20,6 +20,13 @@ class GeoEventWorker(context: Context, parameters: WorkerParameters) : Coroutine
             runAttemptCount,
             SystemClock.elapsedRealtime(),
             System.currentTimeMillis(),
+            onStaleEnterDropped = {
+                runCatching {
+                    MishwariDatabase.get(applicationContext).dao().putSetting(
+                        AppSetting(key = GeoWorker.GEO_STATUS_SETTING, value = "event_dropped_stale_enter"),
+                    )
+                }
+            },
         ) { transition, requestIds ->
             try {
                 GeoReceiver().processVersionedTransition(applicationContext, transition, requestIds)
@@ -51,6 +58,7 @@ internal suspend fun runGeoEventDelivery(
     runAttemptCount: Int = 0,
     nowElapsedMillis: Long = SystemClock.elapsedRealtime(),
     nowWallMillis: Long = System.currentTimeMillis(),
+    onStaleEnterDropped: (suspend () -> Unit)? = null,
     process: suspend (transition: Int, requestIds: List<String>) -> Unit,
 ): ListenableWorker.Result {
     val transition = input.getInt(GeoEventWork.INPUT_TRANSITION, 0)
@@ -69,6 +77,7 @@ internal suspend fun runGeoEventDelivery(
         (nowElapsedMillis < receivedElapsedMillis || nowWallMillis < receivedWallMillis ||
             nowElapsedMillis - receivedElapsedMillis > AlertPolicy.MIN_COOLDOWN_MILLIS ||
             nowWallMillis - receivedWallMillis > AlertPolicy.MIN_COOLDOWN_MILLIS)) {
+        onStaleEnterDropped?.invoke()
         return ListenableWorker.Result.success()
     }
 
