@@ -170,10 +170,13 @@ internal fun placeAlertReadiness(
     val status = geoStatus?.takeIf { it.isNotBlank() }
         ?: return blocked("لم تُعرف حالة تسجيل التنبيهات بعد؛ لم يُؤكّد التسجيل.")
     if (status.startsWith("active:")) {
-        val count = status.substringAfter(':').toIntOrNull()
+        val rest = status.substringAfter(':')
+        val count = rest.substringBefore('+').toIntOrNull()
+        val excluded = rest.substringAfter("+excluded:", "").toIntOrNull() ?: 0
         return when {
             count == null -> blocked("حالة التسجيل غير مفهومة؛ لم يُؤكّد تسجيل هذا المكان.")
             count == 0 -> blocked("آخر حالة: لا توجد نطاقات مسجلة. هذا المكان غير مؤكد التسجيل.")
+            excluded > 0 -> PlaceAlertReadiness(true, "آخر حالة: أُبلغ عن $count نطاقًا مسجلًا إجمالًا، واستُبعد $excluded مكاناً لتجاوز حد التسجيل (90)؛ لا يؤكد ذلك أن هذا المكان ضمنها أو يضمن وصول التنبيه.", registeredForThisPlace = false)
             else -> PlaceAlertReadiness(true, "آخر حالة: أُبلغ عن $count نطاقًا مسجلًا إجمالًا؛ لا يؤكد ذلك أن هذا المكان ضمنها أو يضمن وصول التنبيه.", registeredForThisPlace = false)
         }
     }
@@ -181,6 +184,10 @@ internal fun placeAlertReadiness(
         status.startsWith("permission_required:") -> "تنقص صلاحية مطلوبة لتسجيل التنبيهات."
         status == "location_disabled" -> "خدمات الموقع متوقفة؛ لا يمكن تسجيل التنبيهات."
         status.startsWith("play_services_unavailable:") -> "خدمة Google Play للموقع غير متاحة؛ لا يمكن تأكيد التسجيل."
+        status == "event_dropped_stale_enter" -> "أُسقط تنبيه وصول قديم جداً؛ لن يصل إشعار عن تلك الزيارة."
+        status == "event_handoff_timeout" -> "تعذّر تسليم حدث وصول في الوقت المحدد؛ قد يُعاد تسجيل التنبيهات تلقائياً."
+        status.startsWith("event_handoff_failed:") -> "تعذّر تسليم حدث وصول؛ قد يصل متأخراً."
+        status.startsWith("error_final:") -> "فشل تسجيل التنبيهات نهائياً بعد عدة محاولات (${status.removePrefix("error_final:")})؛ ستُعاد المحاولة تلقائياً بعد 30 دقيقة."
         status.startsWith("error:") -> "تعذر تسجيل التنبيهات ($status)؛ لم يُؤكّد التسجيل."
         else -> "حالة التسجيل غير مؤكدة ($status)."
     }

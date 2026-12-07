@@ -113,4 +113,19 @@ class GeoPolicyTest {
             AlertPolicy.State(lastAlertAtMillis = -1L), 2L, true, true,
         ).shouldNotify)
     }
+
+    @Test fun limitOverflowIsReportedInsteadOfSilent() {
+        val input = (1..95).map { place("p$it", monitored = true) }
+        val selection = GeoPolicy.selectWithOverflow(input, travelPlaceId = null)
+        assertEquals(90, selection.selected.size)
+        assertEquals(5, selection.excludedByLimit)
+        assertEquals(90, GeoPolicy.select(input, travelPlaceId = null).size)
+    }
+
+    @Test fun noOverflowWhenWithinLimit() {
+        val input = (1..10).map { place("p$it", monitored = true) }
+        val selection = GeoPolicy.selectWithOverflow(input, travelPlaceId = null)
+        assertEquals(10, selection.selected.size)
+        assertEquals(0, selection.excludedByLimit)
+    }
 }

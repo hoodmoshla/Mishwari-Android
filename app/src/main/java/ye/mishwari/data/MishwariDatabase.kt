@@ -127,16 +127,27 @@ abstract class MishwariDatabase : RoomDatabase() {
             val preferences = context.getSharedPreferences(DIRECTORY_PREFS, Context.MODE_PRIVATE)
             if (preferences.getBoolean(DIRECTORY_SEEDED, false)) return@synchronized
 
+            try {
+                seedBundledDirectoryOrThrow(context, db, preferences)
+            } catch (failure: Exception) {
+                // A corrupt or unreadable bundled asset must never crash the app
+                // on launch; the user keeps their own places and the seed is
+                // retried on the next database open.
+                android.util.Log.w("MishwariDatabase", "Bundled directory seed skipped", failure)
+            }
+        }
+
+        private fun seedBundledDirectoryOrThrow(context: Context, db: SupportSQLiteDatabase, preferences: android.content.SharedPreferences) {
             val root = context.assets.open("yemen-directory.json").bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
             val places = root.getJSONArray("places")
             val governors = (0 until places.length()).count { places.getJSONObject(it).optString("kind") == "governorate" }
             val districts = (0 until places.length()).count { places.getJSONObject(it).optString("kind") == "district" }
             val ids = (0 until places.length()).map { places.getJSONObject(it).getString("id") }
-            require(places.length() == 358 && governors == 22 && districts == 335 && ids.distinct().size == ids.size) {
-                "Bundled directory has unexpected content"
-            }
-            require(root.optString("source").contains("OCHA Yemen / HDX") && root.optString("source").contains("CC BY-IGO 3.0")) {
-                "Bundled directory source or license metadata is missing"
+            val countsOk = places.length() == 358 && governors == 22 && districts == 335 && ids.distinct().size == ids.size
+            val sourceOk = root.optString("source").contains("OCHA Yemen / HDX") && root.optString("source").contains("CC BY-IGO 3.0")
+            if (!countsOk || !sourceOk) {
+                android.util.Log.w("MishwariDatabase", "Bundled directory has unexpected content; seed skipped")
+                return
             }
 
             db.beginTransaction()
