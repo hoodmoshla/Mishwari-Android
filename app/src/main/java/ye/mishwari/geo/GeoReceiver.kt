@@ -20,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import ye.mishwari.MainActivity
@@ -67,10 +68,19 @@ class GeoReceiver : BroadcastReceiver() {
                     }
                     GeoEventWork.awaitEnqueue(GeoEventWork.enqueue(app, transition, requestIds))
                 }
+            } catch (_: TimeoutCancellationException) {
+                // The durable enqueue did not confirm within 8s: record it so the
+                // user can see a handoff failed instead of the event vanishing silently.
+                runCatching {
+                    MishwariDatabase.get(app).dao().putSetting(AppSetting(key = GeoWorker.GEO_STATUS_SETTING, value = "event_handoff_timeout"))
+                }
             } catch (_: CancellationException) {
                 // WorkManager owns processing after its durable enqueue has completed.
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 // Keep BroadcastReceiver work bounded if validation or durable enqueue itself fails.
+                runCatching {
+                    MishwariDatabase.get(app).dao().putSetting(AppSetting(key = GeoWorker.GEO_STATUS_SETTING, value = "event_handoff_failed:${failure.javaClass.simpleName}"))
+                }
             } finally {
                 thisHandoff.complete(Unit)
                 pendingResult.finish()
@@ -209,6 +219,7 @@ class GeoReceiver : BroadcastReceiver() {
         return AlertPolicy.State(
             inside = preferences.getBoolean("inside_$suffix", false),
             lastAlertAtMillis = preferences.getLong("last_alert_$suffix", 0L),
+            deferredAtMillis = preferences.getLong("deferred_$suffix", 0L),
         )
     }
 
@@ -216,10 +227,40 @@ class GeoReceiver : BroadcastReceiver() {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val suffix = keySuffix(placeId)
         preferences.edit().putBoolean("inside_$suffix", state.inside)
-            .putLong("last_alert_$suffix", state.lastAlertAtMillis).commit()
+            .putLong("last_alert_$suffix", state.lastAlertAtMillis)
+            .putLong("deferred_$suffix", state.deferredAtMillis).commit()
     }
 
-    /** Persist geometry and rearm only this place's visit when its fence moves. */
+    /**
+     * Deliver visits that were deferred while notifications or tasks were
+     * unavailable. Runs after a successful reconcile, when eligibility may
+     * have changed while the user is still inside the place.
+     */
+    internal suspend fun deliverDeferred(context: Context) {
+        val app = context.applicationContext
+        val dao = MishwariDatabase.get(app).dao()
+        processingLock.withLock {
+            val snapshot = dao.snapshot()
+            val travelPlaceId = snapshot.settings.firstOrNull { it.key == GeoWorker.TRAVEL_PLACE_SETTING }
+                ?.value?.takeIf { it.isNotBlank() }
+            val selected = GeoPolicy.select(GeoPolicy.fromData(snapshot.places, snapshot.errands, travelPlaceId), travelPlaceId)
+            val placeNames = snapshot.places.associate { it.id to it.name }
+            for (candidate in selected) {
+                val state = readState(app, candidate.id)
+                if (state.deferredAtMillis <= 0L || !state.inside) continue
+                val placeErrands = snapshot.errands.filter {
+                    it.placeId == candidate.id && GeoPolicy.isActiveStatus(it.status)
+                }
+                if (placeErrands.isEmpty() || !notificationsAllowed(app)) continue
+                val decision = AlertPolicy.onEligibleAgain(state, System.currentTimeMillis())
+                if (decision.shouldPersist && (!decision.shouldNotify || showNotification(app, candidate.id, placeNames[candidate.id] ?: "مكان قريب", placeErrands))) {
+                    saveState(app, candidate.id, decision.state)
+                }
+            }
+        }
+    }
+
+    /** Persist geometry and rearm only this place\u0027s visit when its fence moves. */
     private fun syncGeometry(context: Context, placeId: String, candidate: GeoPolicy.Candidate) {
         val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val suffix = keySuffix(placeId)
