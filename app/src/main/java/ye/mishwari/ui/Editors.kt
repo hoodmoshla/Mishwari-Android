@@ -495,11 +495,13 @@ internal fun PlaceEditor(original: Place, places: List<Place>, dismiss: () -> Un
         EditorSection {
             Text("جاهزية الموقع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
             AlertReadinessLine(original.copy(latitude = lat, longitude = lon, monitored = monitored && validCoordinates), rememberGeoRegistrationStatus())
+            // The map is the only practical way to create an alert point, so its
+            // button stays visible instead of hiding inside the collapsed section.
+            OutlinedButton(onClick = { map = true; capturedAccuracy = null }, modifier = Modifier.fillMaxWidth()) { Text("تحديد نقطة من خريطة OpenStreetMap") }
         }
         if (alertExpanded) {
             EditorSection {
                 Text("إعدادات الإحداثيات والتنبيه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                OutlinedButton(onClick = { map = true; capturedAccuracy = null }, modifier = Modifier.fillMaxWidth()) { Text("تحديد نقطة من خريطة OpenStreetMap") }
                 OutlinedButton(onClick = { requestCurrentLocation() }, modifier = Modifier.fillMaxWidth()) { Text("التقاط موقعي الحالي للمراجعة") }
                 Field("خط العرض — اختياري", latitude, { latitude = it; capturedAccuracy = null }, numeric = true)
                 Field("خط الطول — اختياري", longitude, { longitude = it; capturedAccuracy = null }, numeric = true)

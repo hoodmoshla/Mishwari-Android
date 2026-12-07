@@ -30,7 +30,10 @@ class MishwariApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val changed = GeoEnvironmentSignature.updateAndDetectChange(this)
-        GeoScheduler.schedule(this, force = true, rearmSelected = changed)
+        // Re-register only when the environment actually changed; forcing a full
+        // removeAll + addAll on every cold start races with geofence-event
+        // delivery in processes woken up to deliver the event itself.
+        GeoScheduler.schedule(this, force = changed, rearmSelected = changed)
     }
 }
 
