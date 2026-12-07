@@ -37,8 +37,24 @@ object GeoScheduler {
         // Do not let a routine resume cancel a queued forced boot/provider recovery.
         workManager.enqueueUniqueWork(ONE_TIME_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, immediate)
         val recovery = PeriodicWorkRequestBuilder<GeoWorker>(6, TimeUnit.HOURS)
-            .setInputData(workDataOf(GeoWorker.INPUT_FORCE_RECONCILE to true))
+            // Rearm selected places on every periodic run: a lost EXIT would
+            // otherwise leave a stale inside flag suppressing visits for days.
+            .setInputData(workDataOf(
+                GeoWorker.INPUT_FORCE_RECONCILE to true,
+                GeoWorker.INPUT_REARM_SELECTED to true,
+            ))
             .build()
         workManager.enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, recovery)
+    }
+
+    /** One follow-up reconcile after a final reconcile failure; avoids silence until the 6h cycle. */
+    @JvmStatic
+    fun scheduleDelayed(context: Context, delayMinutes: Long = 30L) {
+        val workManager = WorkManager.getInstance(context.applicationContext)
+        val retry = OneTimeWorkRequestBuilder<GeoWorker>()
+            .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
+            .setInputData(workDataOf(GeoWorker.INPUT_FORCE_RECONCILE to true))
+            .build()
+        workManager.enqueueUniqueWork("$ONE_TIME_WORK-delayed", ExistingWorkPolicy.REPLACE, retry)
     }
 }

@@ -38,15 +38,21 @@ object GeoPolicy {
         }
     }
 
+    data class Selection(val selected: List<Candidate>, val excludedByLimit: Int)
+
     /**
      * With a travel place selected, only that place and its descendants qualify;
      * otherwise only explicitly monitored places qualify. Places without active
      * tasks or valid coordinates are always excluded.
      */
-    fun select(candidates: List<Candidate>, travelPlaceId: String?, limit: Int = MAX_GEOFENCES): List<Candidate> {
+    fun select(candidates: List<Candidate>, travelPlaceId: String?, limit: Int = MAX_GEOFENCES): List<Candidate> =
+        selectWithOverflow(candidates, travelPlaceId, limit).selected
+
+    /** Same as [select], but also reports how many eligible places the 90-limit cut off. */
+    fun selectWithOverflow(candidates: List<Candidate>, travelPlaceId: String?, limit: Int = MAX_GEOFENCES): Selection {
         val byId = candidates.associateBy { it.id }
         val ceiling = limit.coerceIn(0, MAX_GEOFENCES)
-        return candidates.asSequence()
+        val eligible = candidates.asSequence()
             .filter { it.activeTaskCount > 0 }
             .filter { validCoordinates(it.latitude, it.longitude) }
             .filter { it.radiusMeters.isFinite() && it.radiusMeters > 0f }
@@ -58,8 +64,8 @@ object GeoPolicy {
             .sortedWith(compareByDescending<Candidate> { it.priorityRank }
                 .thenByDescending { it.activeTaskCount }
                 .thenBy { it.id })
-            .take(ceiling)
             .toList()
+        return Selection(eligible.take(ceiling), (eligible.size - ceiling).coerceAtLeast(0))
     }
 
     fun isDescendantOrSelf(placeId: String, ancestorId: String, candidates: List<Candidate>): Boolean {
