@@ -51,7 +51,7 @@ internal object MapTileSources {
     }
     """.trimIndent()
 
-    /** One real tile URL (Sana\u0027a, zoom 12) used to probe whether a provider is reachable. */
+    /** One real tile URL (Sanaa, zoom 12) used to probe whether a provider is reachable. */
     fun probeTileUrl(source: MapTileSource): String =
         source.tileUrlTemplate
             .replace("{z}", "12")
