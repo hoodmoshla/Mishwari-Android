@@ -116,7 +116,7 @@ jobs:
     needs: [verify-and-build, device-tests]
     if: >-
       github.repository == 'hoodmoshla/Mishwari-Android' &&
-      github.ref == 'refs/heads/codex/permissions-map-retry-20261108' &&
+      (github.ref == 'refs/heads/codex/permissions-map-retry-20261108' || github.ref == 'refs/heads/codex/map-p0-fixes') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 30
