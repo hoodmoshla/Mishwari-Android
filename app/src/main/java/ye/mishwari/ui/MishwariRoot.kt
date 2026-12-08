@@ -191,6 +191,28 @@ fun MishwariRoot(
                 },
                 snackbarHost = { SnackbarHost(snackbar) },
                 bottomBar = {
+                    // The add button lives in the bottom bar (reserved layout space above the
+                    // navigation bar) instead of Scaffold's floatingActionButton overlay slot.
+                    // An overlay FAB floats on top of the list, so any card scrolled to the
+                    // bottom of the viewport ends up underneath it — that is exactly how the
+                    // FAB covered "حذف" in 02-errands, and why list bottom padding (100dp,
+                    // then 128dp) could never fix it: padding only moves the LAST item's
+                    // resting position, never a mid-list card parked at the viewport bottom.
+                    // With the button in the bottom bar, Scaffold shrinks the content area
+                    // above it, so no list content can ever scroll underneath the button,
+                    // at any scroll position, on either tab that shows it.
+                    Column {
+                        if (tab == 1 || tab == 5) Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            // RTL: Arrangement.End is the left side, where the overlay FAB sat.
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            ExtendedFloatingActionButton(
+                                onClick = { if (tab == 5) editingPlace = Place(name = "") else editingErrand = Errand(title = "", placeId = placeFilter) },
+                                containerColor = MishwariBrightGreen,
+                                contentColor = Color.White,
+                            ) { Text(if (tab == 5) "+ إضافة مكان" else "+ إضافة طلب", fontWeight = FontWeight.Bold) }
+                        }
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 4.dp) {
                         val selectedTab = if (tab == 5) 4 else tab
                         listOf("الرئيسية", "طلباتي", "المشوار", "المساعد الذكي", "الإعدادات").forEachIndexed { i, label ->
@@ -210,13 +232,7 @@ fun MishwariRoot(
                             )
                         }
                     }
-                },
-                floatingActionButton = {
-                    if (tab == 1 || tab == 5) ExtendedFloatingActionButton(
-                        onClick = { if (tab == 5) editingPlace = Place(name = "") else editingErrand = Errand(title = "", placeId = placeFilter) },
-                        containerColor = MishwariBrightGreen,
-                        contentColor = Color.White,
-                    ) { Text(if (tab == 5) "+ إضافة مكان" else "+ إضافة طلب", fontWeight = FontWeight.Bold) }
+                    }
                 },
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) {
@@ -253,7 +269,11 @@ fun MishwariRoot(
                                 val matchStatus = when (filter) { "غير المنجزة" -> active(e); "الكل" -> true; else -> e.status == filter }
                                 withinPlace && matchStatus && listOf(e.title, e.description, e.notes, e.category, e.quantity, e.expectedPrice, e.actualPrice, p?.let(::placeLabel).orEmpty()).any { matchesArabicSearch(it, query) }
                             }.sortedWith(errandDisplayOrder)
-                            LazyColumn(Modifier.fillMaxSize().testTag("errandList"), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 128.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            // Bottom padding reverted 128dp -> 100dp: the 128dp was the failed
+                            // workaround for the FAB overlap (see bottomBar note above). The
+                            // overlap is now fixed structurally, so the extra padding is
+                            // unnecessary; 100dp is the original value.
+                            LazyColumn(Modifier.fillMaxSize().testTag("errandList"), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 100.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 item { OutlinedTextField(query, { query = it }, label = { Text("ابحث عن طلب أو وجهة") }, singleLine = true, shape = MaterialTheme.shapes.large, leadingIcon = { Text("⌕", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary) }, modifier = Modifier.fillMaxWidth(), trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("مسح") } }) }
                                 item {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -551,7 +571,7 @@ fun MishwariRoot(
                 text = { Text("سيُفتح تطبيق التعرف على الكلام في هاتفك. نطلب التعرّف دون اتصال، لكن الخدمة قد تستخدم الإنترنت وترسل الصوت إلى مزودها حسب إعداداتها. طلباتي للمشوار لا يسجل الصوت ولا يحتفظ به. راجع النص واختر الوجهة قبل الحفظ؛ الكتابة متاحة دائمًا.") },
                 confirmButton = { TextButton(onClick = { voiceExplanation = false; requestVoice() }) { Text("متابعة إلى الإملاء") } },
                 dismissButton = { TextButton(onClick = { voiceExplanation = false }) { Text("إلغاء") } })
-            operationError?.let { message -> AlertDialog(onDismissRequest = { model.error.value = null }, title = { Text("لم تُكتمل العملية") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { model.error.value = null }) { Text("حسنًا") } }) }
+            operationError?.let { message -> AlertDialog(onDismissRequest = { model.clearError() }, title = { Text("لم تُكتمل العملية") }, text = { Text(message) }, confirmButton = { TextButton(onClick = { model.clearError() }) { Text("حسنًا") } }) }
         }
     }
 }
