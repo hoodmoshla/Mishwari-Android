@@ -23,7 +23,7 @@ import ye.mishwari.data.MishwariDatabase
 import ye.mishwari.geo.GeoReceiver
 import ye.mishwari.geo.GeoFenceIdentity
 
-/** Tests synthetic ENTER/EXIT delivery, not the Google service's real location detection. */
+/** Tests synthetic ENTER/EXIT delivery, not the Google service real location detection. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class GeoIntegrationRobolectricTest {
@@ -77,7 +77,9 @@ class GeoIntegrationRobolectricTest {
         receiver.processTransition(app, Geofence.GEOFENCE_TRANSITION_ENTER, listOf("market"))
         assertEquals(0, manager.activeNotifications.size)
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        receiver.processTransition(app, Geofence.GEOFENCE_TRANSITION_ENTER, listOf("market"))
+        // A second ENTER is swallowed while still inside, so the deferred visit
+        // is delivered by reconciliation once notifications are allowed again.
+        receiver.deliverDeferred(app)
         assertEquals(1, manager.activeNotifications.size)
         manager.cancelAll()
         val market = dao.allPlaces().single { it.id == "market" }
@@ -122,7 +124,8 @@ class GeoIntegrationRobolectricTest {
         receiver.processTransition(app, Geofence.GEOFENCE_TRANSITION_ENTER, listOf("market"))
 
         assertTrue(manager.activeNotifications.isEmpty())
-        assertFalse(app.getSharedPreferences("mishwari_geo_alert_policy", 0).getBoolean("inside_market", false))
+        assertTrue(app.getSharedPreferences("mishwari_geo_alert_policy", 0).getBoolean("inside_market", false))
+        assertTrue(app.getSharedPreferences("mishwari_geo_alert_policy", 0).getLong("deferred_market", 0L) > 0L)
     }
 
     @Test fun delayedEventFromPreviousGeometryIsRejectedAfterPlaceMoves() = runBlocking {
