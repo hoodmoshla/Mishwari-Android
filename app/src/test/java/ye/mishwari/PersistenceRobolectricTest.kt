@@ -139,7 +139,7 @@ class PersistenceRobolectricTest {
         val repository = Repository(db)
         val directory = context.assets.open("yemen-directory.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
 
-        assertEquals(358, repository.importDirectory(directory))
+        assertEquals(358, repository.importDirectory(context, directory))
         val places = db.dao().allPlaces()
         assertEquals(358, places.size)
         assertEquals(22, places.count { it.kind == "governorate" })
@@ -148,7 +148,7 @@ class PersistenceRobolectricTest {
         assertTrue(places.none { it.latitude != null || it.longitude != null || it.monitored })
 
         // Re-importing is additive/idempotent for the stable IDs in this bundled file.
-        assertEquals(358, repository.importDirectory(directory))
+        assertEquals(358, repository.importDirectory(context, directory))
         assertEquals(358, db.dao().allPlaces().size)
     }
 

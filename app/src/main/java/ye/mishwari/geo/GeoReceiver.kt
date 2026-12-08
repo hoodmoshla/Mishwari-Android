@@ -328,5 +328,28 @@ class GeoReceiver : BroadcastReceiver() {
             }
             if (changed) editor.commit()
         }
+
+        /**
+         * Drop all persisted alert state for imported places. An import that reuses
+         * an existing place id must not inherit a stale inside/deferred flag: with
+         * unchanged geometry the first ENTER after monitoring is re-enabled would
+         * otherwise be suppressed with no notification.
+         */
+        internal fun clearAlertState(context: Context, placeIds: Collection<String>) {
+            if (placeIds.isEmpty()) return
+            val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            val editor = preferences.edit()
+            var changed = false
+            placeIds.forEach { id ->
+                val suffix = Uri.encode(id)
+                listOf("inside_$suffix", "last_alert_$suffix", "deferred_$suffix", "geometry_$suffix").forEach { key ->
+                    if (preferences.contains(key)) {
+                        editor.remove(key)
+                        changed = true
+                    }
+                }
+            }
+            if (changed) editor.commit()
+        }
     }
 }

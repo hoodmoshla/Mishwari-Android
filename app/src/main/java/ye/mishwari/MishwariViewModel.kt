@@ -30,7 +30,14 @@ class MishwariViewModel @JvmOverloads constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     private val _message = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages = _message.asSharedFlow()
-    val error = MutableStateFlow<String?>(null)
+    private val _error = MutableStateFlow<String?>(null)
+    // Exposed read-only: the UI must dismiss through clearError(), never write the flow.
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    /** Dismiss the operation-error dialog shown by the UI. */
+    fun clearError() {
+        _error.value = null
+    }
     var pendingPhoto: ((String) -> Unit)? = null
     private val draftPhotoPaths = linkedSetOf<String>()
 
@@ -50,7 +57,9 @@ class MishwariViewModel @JvmOverloads constructor(
     private val _bulkSaveBusy = MutableStateFlow(false)
     val bulkSaveBusy = _bulkSaveBusy.asStateFlow()
     private var approvedAssistantPayload: String? = null
-    private val consumedAssistantProposalIds = mutableSetOf<String>()
+    // Read inside the IO transaction and written on Main after commit; a synchronized
+    // set keeps the cross-dispatcher access safe even though assistant tasks are serialized.
+    private val consumedAssistantProposalIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     init {
         viewModelScope.launch {
@@ -212,17 +221,17 @@ class MishwariViewModel @JvmOverloads constructor(
 
     fun action(success: String = "تم الحفظ", onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
         viewModelScope.launch {
-            error.value = null
+            _error.value = null
             try {
                 withContext(Dispatchers.IO) { block() }
                 onSuccess()
                 _message.emit(success)
                 runCatching { GeoScheduler.schedule(getApplication()) }.onFailure {
-                    error.value = "تمت العملية وحُفظت البيانات، لكن تعذّر تحديث تنبيهات الوصول. أعد فتح التطبيق وراجع إعدادات التنبيهات."
+                    _error.value = "تمت العملية وحُفظت البيانات، لكن تعذّر تحديث تنبيهات الوصول. أعد فتح التطبيق وراجع إعدادات التنبيهات."
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                error.value = "تعذّر التنفيذ: ${e.localizedMessage ?: "تحقق من البيانات وحاول مجددًا"}"
+                _error.value = "تعذّر التنفيذ: ${e.localizedMessage ?: "تحقق من البيانات وحاول مجددًا"}"
             }
         }
     }
@@ -230,17 +239,17 @@ class MishwariViewModel @JvmOverloads constructor(
         if (_bulkSaveBusy.value) return
         _bulkSaveBusy.value = true
         viewModelScope.launch {
-            error.value = null
+            _error.value = null
             try {
                 withContext(Dispatchers.IO) { repository.saveErrandsBatch(errands) }
                 onSaved()
                 _message.emit("حُفظت ${errands.size} طلبات دفعة واحدة")
                 runCatching { GeoScheduler.schedule(getApplication()) }.onFailure {
-                    error.value = "حُفظت الطلبات، لكن تعذّر تحديث تنبيهات الوصول. أعد فتح التطبيق وراجع إعدادات التنبيهات."
+                    _error.value = "حُفظت الطلبات، لكن تعذّر تحديث تنبيهات الوصول. أعد فتح التطبيق وراجع إعدادات التنبيهات."
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                error.value = "تعذّر حفظ الدفعة: ${e.localizedMessage ?: "تحقق من الطلبات وحاول مجددًا"}"
+                _error.value = "تعذّر حفظ الدفعة: ${e.localizedMessage ?: "تحقق من الطلبات وحاول مجددًا"}"
             } finally {
                 _bulkSaveBusy.value = false
             }
@@ -285,11 +294,11 @@ class MishwariViewModel @JvmOverloads constructor(
         val app = getApplication<Application>()
         val bytes = requireNotNull(app.contentResolver.openInputStream(uri)).use { it.readBounded(8 * 1024 * 1024) }
         require(bytes.size <= 8 * 1024 * 1024) { "ملف الدليل كبير جدًا" }
-        repository.importDirectory(bytes.toString(Charsets.UTF_8))
+        repository.importDirectory(app, bytes.toString(Charsets.UTF_8))
     }
     fun installBundledDirectory() = action("تم استيراد الدليل المرفق") {
         val app = getApplication<Application>()
-        repository.importDirectory(app.assets.open("yemen-directory.json").bufferedReader().use { it.readText() })
+        repository.importDirectory(app, app.assets.open("yemen-directory.json").bufferedReader().use { it.readText() })
     }
     /** An explicit editor finish releases only files created by this draft, never a directory scan. */
     fun finishPhotoEditing() {

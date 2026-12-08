@@ -30,6 +30,30 @@ class InputRobolectricTest {
     }
 
     @Test
+    fun rejectsBareUrlShareAsTitle() {
+        val https = InputIntents.readSharedText(
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://example.com/item")
+        )
+        assertFalse(https.accepted)
+        assertTrue(https.message.orEmpty().contains("الروابط"))
+
+        val www = InputIntents.readSharedText(
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "www.example.com")
+        )
+        assertFalse(www.accepted)
+        assertTrue(www.message.orEmpty().contains("الروابط"))
+    }
+
+    @Test
+    fun textMentioningAUrlIsStillAccepted() {
+        val result = InputIntents.readSharedText(
+            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "اشترِ الدواء من https://example.com ثم عد")
+        )
+        assertTrue(result.accepted)
+        assertEquals("اشترِ الدواء من https://example.com ثم عد", result.text)
+    }
+
+    @Test
     fun rejectsBlankShareAndMissingText() {
         val blank = InputIntents.readSharedText(
             Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "  \n")

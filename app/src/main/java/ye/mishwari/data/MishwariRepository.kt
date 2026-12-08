@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import ye.mishwari.geo.GeoReceiver
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -26,7 +27,7 @@ class Repository(private val db: MishwariDatabase) {
 
     suspend fun saveErrand(e: Errand) = db.withTransaction {
         DataValidation.validateErrand(e)
-        if (e.placeId != null) require(dao.allPlaces().any { it.id == e.placeId }) { "المكان المحدد للطلب غير موجود" }
+        if (e.placeId != null) require(dao.placeExists(e.placeId)) { "المكان المحدد للطلب غير موجود" }
         dao.upsertErrand(e)
     }
 
@@ -44,17 +45,16 @@ class Repository(private val db: MishwariDatabase) {
     suspend fun saveErrandsBatch(errands: List<Errand>) = db.withTransaction {
         require(errands.isNotEmpty() && errands.size <= 50) { "يجب أن تحتوي الدفعة على 1 إلى 50 طلبًا" }
         require(errands.map { it.id }.toSet().size == errands.size) { "توجد معرّفات طلبات مكررة في الدفعة" }
-        val placeIds = dao.allPlaces().mapTo(HashSet()) { it.id }
-        errands.forEach { errand ->
-            DataValidation.validateErrand(errand)
-            require(errand.placeId == null || errand.placeId in placeIds) { "المكان المحدد لبعض الطلبات لم يعد موجودًا" }
+        errands.forEach(DataValidation::validateErrand)
+        errands.mapNotNull { it.placeId }.toSet().forEach { placeId ->
+            require(dao.placeExists(placeId)) { "المكان المحدد لبعض الطلبات لم يعد موجودًا" }
         }
         dao.upsertErrands(errands)
     }
 
     /** Reopens only existing rows directly linked to the selected place; never creates replacements. */
     suspend fun reopenCompletedAtPlace(placeId: String): Int = db.withTransaction {
-        require(dao.allPlaces().any { it.id == placeId }) { "المكان المحدد لم يعد موجودًا" }
+        require(dao.placeExists(placeId)) { "المكان المحدد لم يعد موجودًا" }
         val completed = dao.errandsForPlace(placeId).filter { it.status == "مكتمل" }
         if (completed.isNotEmpty()) dao.upsertErrands(completed.map { it.copy(status = "جديد") })
         completed.size
@@ -64,7 +64,7 @@ class Repository(private val db: MishwariDatabase) {
     suspend fun saveErrand(e: Errand, context: Context, protectedPhotoPaths: Set<String>) {
         val previousPhoto = db.withTransaction {
             DataValidation.validateErrand(e)
-            if (e.placeId != null) require(dao.allPlaces().any { it.id == e.placeId }) { "المكان المحدد للطلب غير موجود" }
+            if (e.placeId != null) require(dao.placeExists(e.placeId)) { "المكان المحدد للطلب غير موجود" }
             val oldPath = dao.allErrands().firstOrNull { it.id == e.id }?.photoPath
             dao.upsertErrand(e)
             oldPath
@@ -118,6 +118,7 @@ class Repository(private val db: MishwariDatabase) {
 
     suspend fun setSetting(key: String, value: String) {
         DataValidation.validateSettingKey(key)
+        DataValidation.validateSettingValue(value)
         dao.putSetting(AppSetting(key, value))
     }
 
@@ -239,6 +240,10 @@ class Repository(private val db: MishwariDatabase) {
             val safeSettings = parsed.settings.filter { it.key == "theme" && it.value in setOf("system", "light", "dark") } +
                 AppSetting("travel_place", "")
             dao.applySnapshot(orderParentsFirst(importedPlaces, mergedPlaces), sanitizedErrands, safeSettings)
+            // An imported place with a previously used id must not inherit a stale
+            // inside/deferred flag: with the same geometry it would suppress the
+            // first ENTER after monitoring is re-enabled.
+            GeoReceiver.clearAlertState(context, importedPlaces.map { it.id })
         } catch (failure: Throwable) {
             // Cancellation can race with Room returning from a committed transaction. Never unlink
             // a newly created file without checking whether a committed row now references it.
@@ -255,7 +260,7 @@ class Repository(private val db: MishwariDatabase) {
     }
 
     /** Imports the standardized administrative hierarchy additively; returns imported place count. */
-    suspend fun importDirectory(json: String): Int {
+    suspend fun importDirectory(context: Context, json: String): Int {
         val root = try { JSONObject(json) } catch (e: Exception) {
             throw IllegalArgumentException("بيانات الدليل الإداري غير صالحة", e)
         }
@@ -286,6 +291,9 @@ class Repository(private val db: MishwariDatabase) {
         val merged = mergePlaces(dao.allPlaces(), imported)
         DataValidation.validateHierarchy(merged, requireParents = true)
         dao.applySnapshot(orderParentsFirst(imported, merged), emptyList(), emptyList())
+        // Same stale-state hazard as a backup import: a re-imported place id must
+        // not keep an inside/deferred flag from before the import.
+        GeoReceiver.clearAlertState(context, imported.map { it.id })
         return imported.size
     }
 

@@ -9,6 +9,12 @@ object DataValidation {
     const val MAX_ID_LENGTH = 128
     private const val MAX_TITLE_LENGTH = 200
     private const val MAX_ACTUAL_PRICE_LENGTH = 100
+    private const val MAX_DESCRIPTION_LENGTH = 2_000
+    private const val MAX_NOTES_LENGTH = 2_000
+    private const val MAX_SHORT_TEXT_LENGTH = 100
+    private const val MAX_PLACE_TEXT_LENGTH = 200
+    private const val MAX_SOURCE_LENGTH = 500
+    private const val MAX_SETTING_VALUE_LENGTH = 1_024
     private val categories = setOf("مشتريات", "قطع غيار", "أدوية", "معاملات", "استلام", "صيانة", "أخرى")
     private val statuses = setOf("جديد", "مخطط له", "مكتمل", "مؤجل", "ملغى")
 
@@ -20,6 +26,10 @@ object DataValidation {
         require(errand.category in categories) { "فئة الطلب غير معروفة" }
         require(errand.status in statuses) { "حالة الطلب غير معروفة" }
         require(errand.priority in 0..2) { "الأولوية يجب أن تكون بين 0 و2" }
+        require(errand.description.length <= MAX_DESCRIPTION_LENGTH) { "الوصف يجب ألا يتجاوز 2000 حرف" }
+        require(errand.notes.length <= MAX_NOTES_LENGTH) { "الملاحظات يجب ألا تتجاوز 2000 حرف" }
+        require(errand.quantity.length <= MAX_SHORT_TEXT_LENGTH) { "الكمية يجب ألا تتجاوز 100 حرف" }
+        require(errand.expectedPrice.length <= MAX_SHORT_TEXT_LENGTH) { "السعر المتوقع يجب ألا يتجاوز 100 حرف" }
         require(errand.actualPrice.length <= MAX_ACTUAL_PRICE_LENGTH) { "السعر الفعلي يجب ألا يتجاوز 100 حرف" }
         if (errand.dueDate.isNotBlank()) {
             require(errand.dueDate.length == 10 && runCatching { LocalDate.parse(errand.dueDate) }.isSuccess) {
@@ -35,6 +45,12 @@ object DataValidation {
         require(place.name.isNotBlank() && place.name.length <= MAX_TITLE_LENGTH) {
             "اسم المكان مطلوب وبحد أقصى 200 حرف"
         }
+        require(place.governorate.length <= MAX_PLACE_TEXT_LENGTH) { "اسم المحافظة يجب ألا يتجاوز 200 حرف" }
+        require(place.district.length <= MAX_PLACE_TEXT_LENGTH) { "اسم المديرية يجب ألا يتجاوز 200 حرف" }
+        require(place.area.length <= MAX_PLACE_TEXT_LENGTH) { "اسم المنطقة يجب ألا يتجاوز 200 حرف" }
+        require(place.detail.length <= MAX_PLACE_TEXT_LENGTH) { "تفاصيل المكان يجب ألا تتجاوز 200 حرف" }
+        require(place.source.length <= MAX_SOURCE_LENGTH) { "مصدر المكان يجب ألا يتجاوز 500 حرف" }
+        require(place.sourceUpdated.length <= MAX_SOURCE_LENGTH) { "تاريخ مصدر المكان يجب ألا يتجاوز 500 حرف" }
         val hasLatitude = place.latitude != null
         val hasLongitude = place.longitude != null
         require(hasLatitude == hasLongitude) { "يجب إدخال خط العرض وخط الطول معًا" }
@@ -51,6 +67,10 @@ object DataValidation {
 
     fun validateSettingKey(key: String) {
         require(key.isNotBlank() && key.length <= MAX_ID_LENGTH) { "مفتاح الإعداد مطلوب وبحد أقصى 128 حرفًا" }
+    }
+
+    fun validateSettingValue(value: String) {
+        require(value.length <= MAX_SETTING_VALUE_LENGTH) { "قيمة الإعداد يجب ألا تتجاوز 1024 حرفًا" }
     }
 
     private fun validateId(id: String, label: String) {

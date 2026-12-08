@@ -39,6 +39,36 @@ class DataValidationTest {
     }
 
     @Test
+    fun longTextFieldsAreRejectedAtTheirLimits() {
+        assertThrows(IllegalArgumentException::class.java) {
+            DataValidation.validateErrand(Errand(title = "طلب", description = "و".repeat(2001)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DataValidation.validateErrand(Errand(title = "طلب", notes = "م".repeat(2001)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DataValidation.validateErrand(Errand(title = "طلب", quantity = "ك".repeat(101)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DataValidation.validateErrand(Errand(title = "طلب", expectedPrice = "1".repeat(101)))
+        }
+        DataValidation.validateErrand(Errand(title = "طلب", description = "و".repeat(2000), notes = "م".repeat(2000)))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            DataValidation.validatePlace(Place(name = "مكان", detail = "ت".repeat(201)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            DataValidation.validatePlace(Place(name = "مكان", source = "م".repeat(501)))
+        }
+        DataValidation.validatePlace(Place(name = "مكان", detail = "ت".repeat(200)))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            DataValidation.validateSettingValue("ق".repeat(1025))
+        }
+        DataValidation.validateSettingValue("ق".repeat(1024))
+    }
+
+    @Test
     fun hierarchyAllowsValidParentChildAndRejectsMissingParentAndCycles() {
         val root = Place(id = "root", name = "محافظة")
         val child = Place(id = "child", name = "مديرية", parentId = "root")

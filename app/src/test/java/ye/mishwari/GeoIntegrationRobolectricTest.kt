@@ -72,6 +72,22 @@ class GeoIntegrationRobolectricTest {
         assertEquals("مخطط له", dao.allErrands().single { it.id == "two" }.status)
     }
 
+    @Test fun clearAlertStateDropsStaleOccupancyForImportedPlacesOnly() = runBlocking {
+        val prefs = app.getSharedPreferences("mishwari_geo_alert_policy", 0)
+        prefs.edit().putBoolean("inside_market", true).putLong("last_alert_market", 5000L)
+            .putLong("deferred_market", 4000L).putString("geometry_market", "old-signature")
+            .putBoolean("inside_other", true).commit()
+        GeoReceiver.clearAlertState(app, listOf("market"))
+        assertFalse(prefs.getBoolean("inside_market", false))
+        assertEquals(0L, prefs.getLong("last_alert_market", 0L))
+        assertEquals(0L, prefs.getLong("deferred_market", 0L))
+        assertNull(prefs.getString("geometry_market", null))
+        assertTrue(prefs.getBoolean("inside_other", false))
+        // Clearing nothing is a no-op.
+        GeoReceiver.clearAlertState(app, emptyList())
+        assertTrue(prefs.getBoolean("inside_other", false))
+    }
+
     @Test fun deniedNotificationsDoesNotConsumeReminderAndDisabledPlaceRejectsStaleEvent() = runBlocking {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         receiver.processTransition(app, Geofence.GEOFENCE_TRANSITION_ENTER, listOf("market"))

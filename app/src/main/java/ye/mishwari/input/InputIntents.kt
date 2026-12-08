@@ -51,9 +51,21 @@ object InputIntents {
 
     private fun validateDraft(text: String): Result {
         if (text.isBlank()) return Result(message = "النص فارغ؛ أدخل نصًا للمراجعة")
+        // A bare link is not a usable errand title, and the rejection message
+        // already promises links are unsupported; enforce it instead of silently
+        // accepting the URL as a title.
+        if (isBareUrl(text)) return Result(message = "مشاركة الملفات أو الروابط غير مدعومة؛ أرسل نصًا فقط")
         if (text.length > MAX_DRAFT_LENGTH) {
             return Result(message = "النص أطول من الحد المسموح (2000 حرف) ولم يُستورد")
         }
         return Result(text = text)
+    }
+
+    /** True only when the whole trimmed text is one URL-like token, not text that merely mentions one. */
+    private fun isBareUrl(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+        val lower = trimmed.lowercase(java.util.Locale.ROOT)
+        return lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("www.")
     }
 }

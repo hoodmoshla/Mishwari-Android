@@ -91,8 +91,14 @@ fun AssistantScreen(
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { resultData ->
         val parsed = InputIntents.readSpeechResult(resultData.resultCode, resultData.data)
         if (parsed.text != null) {
-            prompt = listOf(prompt, parsed.text).filter { it.isNotBlank() }.joinToString("\n").take(InputIntents.MAX_DRAFT_LENGTH)
-            speechMessage = "أُضيف النص إلى المسودة فقط؛ راجعه واختر ما تريد إرساله. لم يُحفظ أو يُرسل تلقائيًا."
+            val combined = listOf(prompt, parsed.text).filter { it.isNotBlank() }.joinToString("\n")
+            if (combined.length > InputIntents.MAX_DRAFT_LENGTH) {
+                // Never silently cut the tail: keep the existing draft and say why.
+                speechMessage = "النص الصوتي طويل ولم يُضف؛ احذف بعض النص من المسودة أولاً ثم أعد المحاولة."
+            } else {
+                prompt = combined
+                speechMessage = "أُضيف النص إلى المسودة فقط؛ راجعه واختر ما تريد إرساله. لم يُحفظ أو يُرسل تلقائيًا."
+            }
         } else speechMessage = parsed.message
     }
 

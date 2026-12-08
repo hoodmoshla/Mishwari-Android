@@ -72,6 +72,9 @@ interface MishwariDao {
     @Query("SELECT * FROM errands WHERE placeId = :id ORDER BY createdAt DESC")
     suspend fun errandsForPlace(id: String): List<Errand>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM places WHERE id = :id)")
+    suspend fun placeExists(id: String): Boolean
+
     @Upsert
     suspend fun upsertPlaces(places: List<Place>)
 

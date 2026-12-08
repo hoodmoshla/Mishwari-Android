@@ -84,7 +84,8 @@ internal data class GeoEnvironmentSignature(
             val signature = capture(context).serialize()
             val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val changed = preferences.getString(LAST_SIGNATURE, null) != signature
-            if (changed) preferences.edit().putString(LAST_SIGNATURE, signature).commit()
+            // apply() is enough: losing this cache only costs one extra reconcile.
+            if (changed) preferences.edit().putString(LAST_SIGNATURE, signature).apply()
             return changed
         }
     }
