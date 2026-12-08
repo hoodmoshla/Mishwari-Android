@@ -34,6 +34,17 @@ android {
     }
     buildTypes {
         getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // ARM-only native libs, release only: the user's phone is
+            // arm64-v8a; armeabi-v7a covers older staff phones. Drops
+            // x86/x86_64 libmaplibre.so copies (~22 MB dead weight) from the
+            // signed APK. Kept out of defaultConfig on purpose: the debug
+            // build must keep x86_64 libs for CI's x86_64 emulator tests.
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
             signingConfig = signingConfigs.getByName("mishwariPermanent")
         }
     }
