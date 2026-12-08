@@ -220,7 +220,7 @@ class RootUxRobolectricTest {
         compose.onNodeWithTag("placesList").performScrollToIndex(0)
         compose.onNodeWithText("أماكني").performClick()
         compose.onNodeWithText("مديرية ذات إحداثيات").assertDoesNotExist()
-        compose.onNodeWithContentDescription("إضافة مكان").performClick()
+        compose.onNodeWithText("+ إضافة مكان", useUnmergedTree = true).performClick()
         compose.onNodeWithText("اسم السوق / المحل / المكان *").performTextInput("سوق واجهة مخصص")
         compose.onNodeWithText("حفظ").performClick()
         compose.waitUntil(10_000) {
@@ -306,7 +306,7 @@ class RootUxRobolectricTest {
 
         listOf(1.5f, 2f).forEach { scale ->
             compose.runOnIdle { fontScale.floatValue = scale }
-            compose.onNodeWithContentDescription("إضافة طلب").performClick()
+            compose.onNodeWithText("+ إضافة طلب", useUnmergedTree = true).performClick()
             compose.onNodeWithText("اسم الغرض أو المهمة *").performTextInput("مهمة واجهة صغيرة")
             compose.onNodeWithText("إلغاء").assertIsDisplayed()
             compose.onNodeWithText("حفظ").assertIsDisplayed()

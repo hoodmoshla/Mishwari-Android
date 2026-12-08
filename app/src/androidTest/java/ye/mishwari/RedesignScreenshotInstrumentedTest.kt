@@ -7,7 +7,6 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -86,7 +85,7 @@ class RedesignScreenshotInstrumentedTest {
 
             compose.onNodeWithTag("navigation_1").performClick()
             waitForTag("errandList")
-            compose.onNodeWithContentDescription("إضافة طلب").performClick()
+            compose.onNodeWithText("+ إضافة طلب", useUnmergedTree = true).performClick()
             waitForText("اسم الغرض أو المهمة *")
             compose.onNodeWithText("اسم الغرض أو المهمة *").assertIsDisplayed()
             capture("07-errand-editor.png")

@@ -212,16 +212,11 @@ fun MishwariRoot(
                     }
                 },
                 floatingActionButton = {
-                    // Compact circular FAB: the wide extended FAB used to sit over the
-                    // errand card's action row and partly cover "حذف" (RTL end = left).
-                    // Same action, same colour, same position — only a smaller footprint,
-                    // with an accessible label so tests can still find it by description.
-                    if (tab == 1 || tab == 5) FloatingActionButton(
+                    if (tab == 1 || tab == 5) ExtendedFloatingActionButton(
                         onClick = { if (tab == 5) editingPlace = Place(name = "") else editingErrand = Errand(title = "", placeId = placeFilter) },
                         containerColor = MishwariBrightGreen,
                         contentColor = Color.White,
-                        modifier = Modifier.semantics { contentDescription = if (tab == 5) "إضافة مكان" else "إضافة طلب" },
-                    ) { Text("＋", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+                    ) { Text(if (tab == 5) "+ إضافة مكان" else "+ إضافة طلب", fontWeight = FontWeight.Bold) }
                 },
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) {
@@ -258,7 +253,7 @@ fun MishwariRoot(
                                 val matchStatus = when (filter) { "غير المنجزة" -> active(e); "الكل" -> true; else -> e.status == filter }
                                 withinPlace && matchStatus && listOf(e.title, e.description, e.notes, e.category, e.quantity, e.expectedPrice, e.actualPrice, p?.let(::placeLabel).orEmpty()).any { matchesArabicSearch(it, query) }
                             }.sortedWith(errandDisplayOrder)
-                            LazyColumn(Modifier.fillMaxSize().testTag("errandList"), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 100.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LazyColumn(Modifier.fillMaxSize().testTag("errandList"), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 128.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 item { OutlinedTextField(query, { query = it }, label = { Text("ابحث عن طلب أو وجهة") }, singleLine = true, shape = MaterialTheme.shapes.large, leadingIcon = { Text("⌕", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary) }, modifier = Modifier.fillMaxWidth(), trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("مسح") } }) }
                                 item {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
