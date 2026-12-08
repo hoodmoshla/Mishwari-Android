@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -77,7 +78,7 @@ class UiRobolectricTest {
         compose.onNodeWithText("لا توجد طلبات هنا").performScrollTo().assertIsDisplayed()
         assertEquals(LayoutDirection.Rtl, compose.onNodeWithTag("navigation_1").fetchSemanticsNode().layoutInfo.layoutDirection)
 
-        compose.onNodeWithText("+ إضافة طلب", useUnmergedTree = true).performClick()
+        compose.onNodeWithContentDescription("إضافة طلب").performClick()
         compose.onNodeWithText("اسم الغرض أو المهمة *").performTextInput("شراء قهوة")
         compose.onNodeWithText("حفظ").performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
@@ -140,7 +141,7 @@ class UiRobolectricTest {
                 incomingDraft = incoming.value, consumeIncomingDraft = { incoming.value = null })
         }
         compose.onNodeWithTag("navigation_1").performClick()
-        compose.onNodeWithText("+ إضافة طلب", useUnmergedTree = true).performClick()
+        compose.onNodeWithContentDescription("إضافة طلب").performClick()
         compose.onNodeWithText("اسم الغرض أو المهمة *").performTextInput("مسودة حالية")
         compose.runOnIdle { incoming.value = "نص وارد جديد" }
         compose.onNodeWithText("مسودة حالية").assertIsDisplayed()

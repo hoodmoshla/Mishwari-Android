@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal val MishwariBrightGreen = Color(0xFF07823F)
+/** Deep brand green used for the top app bar and the assistant hero card (white text on it). */
+internal val MishwariBrandGreen = Color(0xFF075B40)
 internal val MishwariOrange = Color(0xFFF0A329)
 internal val MishwariBlue = Color(0xFF2F6CB4)
 internal val MishwariLavender = Color(0xFF7257A8)
@@ -115,7 +117,7 @@ private val MishwariTypography = Typography(
     headlineMedium = arabicStyle(28, 36, FontWeight.Normal),
     headlineSmall = arabicStyle(24, 32, FontWeight.SemiBold),
     titleLarge = arabicStyle(22, 30, FontWeight.SemiBold),
-    titleMedium = arabicStyle(16, 26, FontWeight.Medium),
+    titleMedium = arabicStyle(16, 26, FontWeight.SemiBold),
     titleSmall = arabicStyle(14, 22, FontWeight.Medium),
     bodyLarge = arabicStyle(16, 28, FontWeight.Normal),
     bodyMedium = arabicStyle(14, 24, FontWeight.Normal),
@@ -128,7 +130,8 @@ private val MishwariTypography = Typography(
 private val MishwariShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
 private fun arabicStyle(sizeSp: Int, lineHeightSp: Int, weight: FontWeight) = TextStyle(

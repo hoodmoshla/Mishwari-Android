@@ -55,7 +55,7 @@ internal fun HomeDashboard(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("أهلاً بك في مشواري", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -93,7 +93,7 @@ internal fun HomeDashboard(
 
         Button(
             onClick = onAddRequest,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MishwariBrightGreen, contentColor = Color.White),
         ) { Text("＋  إضافة طلب سريع", fontWeight = FontWeight.Bold) }
 
@@ -143,7 +143,7 @@ internal fun HomeDashboard(
 
 @Composable
 private fun SummaryCard(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
-    Card(modifier.heightIn(min = 80.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.11f))) {
+    Card(modifier.heightIn(min = 80.dp), shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = 0.11f))) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = accent)
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -153,7 +153,7 @@ private fun SummaryCard(label: String, value: String, accent: Color, modifier: M
 
 @Composable
 private fun QuickActionTile(glyph: String, label: String, background: Color, foreground: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Card(onClick = onClick, modifier = modifier.heightIn(min = 76.dp), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = background)) {
+    Card(onClick = onClick, modifier = modifier.heightIn(min = 76.dp), shape = MaterialTheme.shapes.medium, colors = CardDefaults.cardColors(containerColor = background)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(glyph, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = foreground)
             Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

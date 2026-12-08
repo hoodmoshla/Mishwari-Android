@@ -182,7 +182,7 @@ fun MishwariRoot(
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color(0xFF075B40),
+                            containerColor = MishwariBrandGreen,
                             titleContentColor = Color.White,
                             navigationIconContentColor = Color.White,
                             actionIconContentColor = Color.White,
@@ -212,11 +212,16 @@ fun MishwariRoot(
                     }
                 },
                 floatingActionButton = {
-                    if (tab == 1 || tab == 5) ExtendedFloatingActionButton(
+                    // Compact circular FAB: the wide extended FAB used to sit over the
+                    // errand card's action row and partly cover "حذف" (RTL end = left).
+                    // Same action, same colour, same position — only a smaller footprint,
+                    // with an accessible label so tests can still find it by description.
+                    if (tab == 1 || tab == 5) FloatingActionButton(
                         onClick = { if (tab == 5) editingPlace = Place(name = "") else editingErrand = Errand(title = "", placeId = placeFilter) },
                         containerColor = MishwariBrightGreen,
                         contentColor = Color.White,
-                    ) { Text(if (tab == 5) "+ إضافة مكان" else "+ إضافة طلب", fontWeight = FontWeight.Bold) }
+                        modifier = Modifier.semantics { contentDescription = if (tab == 5) "إضافة مكان" else "إضافة طلب" },
+                    ) { Text("＋", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
                 },
             ) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) {
@@ -661,10 +666,10 @@ internal fun shouldShowTripAlertReadiness(activeTripId: String, chosenTripId: St
     }
     Card(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-    ) { Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    ) { Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(e.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

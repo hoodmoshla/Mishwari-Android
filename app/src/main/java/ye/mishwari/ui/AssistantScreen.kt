@@ -106,15 +106,15 @@ fun AssistantScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("assistantScreen"),
         contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
-                colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF075B40)),
+                colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MishwariBrandGreen),
             ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("مساعد المشوار الذكي", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
                     Text("مرحبًا! كيف أساعدك اليوم؟", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
                     Text("اختياري ومعطّل افتراضيًا. لا يُرسل شيء عند فتح الشاشة أو حفظ الإعدادات.", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f))
@@ -123,7 +123,7 @@ fun AssistantScreen(
         }
         if (!showConfiguration) item {
             OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("المزوّد: $providerLabel", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
                         if (config.enabled && config.hasKey) "الإعداد محفوظ؛ لم يُفحص الاتصال هنا بعد. اختر مهمة ثم راجع البيانات قبل الإرسال."
