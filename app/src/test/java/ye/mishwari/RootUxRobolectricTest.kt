@@ -213,6 +213,7 @@ class RootUxRobolectricTest {
         compose.onNodeWithTag("browsePlace_root-ux-governorate").performClick()
         compose.onNodeWithTag("placesList").performScrollToNode(hasText("مديرية واجهة اختبار"))
         compose.onNodeWithText("مديرية واجهة اختبار").assertIsDisplayed()
+        compose.onNodeWithTag("placesList").performScrollToNode(hasText("رجوع · محافظة واجهة اختبار"))
         compose.onNodeWithText("رجوع · محافظة واجهة اختبار").performClick()
         compose.onNodeWithTag("placesList").performScrollToNode(hasText("محافظة واجهة اختبار"))
         compose.onNodeWithText("محافظة واجهة اختبار").assertIsDisplayed()
