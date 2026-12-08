@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSavedStateRegistryOwner
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -405,7 +407,13 @@ internal fun TripMapPreview(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var mapFailed by remember { mutableStateOf(false) }
+    // Same load tracking as MapPicker: the preview used to expose no load state
+    // at all, so nothing — neither the UI nor the screenshot test — could tell
+    // a map still fetching tiles from a map that had failed. The controller
+    // reports LOADING_STYLE -> LOADING_TILES -> LOADED, and FAILED/TIMED_OUT
+    // after 25s without a finish signal, which is what retries the fallback.
+    val loadController = remember { MapLoadController() }
+    val mapAttempt = loadController.attempt
     var previewProviderIndex by remember { mutableStateOf(0) }
     val previewProvider = MapTileSources.ALL[previewProviderIndex]
     val previewStyleJson = remember(previewProvider) { MapTileSources.styleJson(previewProvider) }
@@ -417,16 +425,59 @@ internal fun TripMapPreview(
         }
     }
     val currentPoint = remember(currentLocation) { validPoint(currentLocation?.first, currentLocation?.second) }
-    val mapViewResult = remember(context, previewProviderIndex) {
+    val mapViewResult = remember(context, previewProviderIndex, mapAttempt) {
         runCatching {
             MapLibreOsmInitialization.initialize(context.applicationContext)
             MapView(context).apply {
                 onCreate(null)
-                addOnDidFailLoadingMapListener { mapFailed = true }
+                addOnDidFailLoadingMapListener { reason -> loadController.mapFailed(mapAttempt, reason) }
+                addOnDidFinishLoadingMapListener { loadController.mapLoaded(mapAttempt) }
             }
         }
     }
     val mapView = mapViewResult.getOrNull()
+
+    DisposableEffect(loadController) {
+        onDispose { loadController.dispose() }
+    }
+    LaunchedEffect(loadController, mapView, mapAttempt) {
+        if (mapView == null) {
+            loadController.mapFailed(mapAttempt, mapViewResult.exceptionOrNull()?.localizedMessage)
+        }
+    }
+
+    fun switchToFallbackProvider() {
+        if (previewProviderIndex == 0) {
+            previewProviderIndex = 1
+            loadController.retry()
+        }
+    }
+
+    // A failed or timed-out load retries once with the fallback tile provider
+    // instead of leaving an empty map with no explanation. This also covers
+    // the silent stall the old code never saw: style loaded, tiles never
+    // arriving — no failure listener fires for that, but the 25s timeout does.
+    LaunchedEffect(loadController.phase) {
+        if ((loadController.phase == MapLoadPhase.FAILED || loadController.phase == MapLoadPhase.TIMED_OUT) &&
+            previewProviderIndex == 0
+        ) {
+            switchToFallbackProvider()
+        }
+    }
+
+    // Probe the default tile host in parallel with the first load: on networks
+    // where tile.openstreetmap.org is blocked, switch early instead of waiting
+    // for the 25s load timeout while the user stares at an empty map.
+    // (Same probe as MapPicker.)
+    LaunchedEffect(Unit) {
+        val client = MapLibreOsmInitialization.httpClient() ?: return@LaunchedEffect
+        if (previewProviderIndex == 0 && loadController.phase != MapLoadPhase.LOADED) {
+            val reachable = probeTile(client, MapTileSources.probeTileUrl(MapTileSources.OSM))
+            if (!reachable && previewProviderIndex == 0 && loadController.phase != MapLoadPhase.LOADED) {
+                switchToFallbackProvider()
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner, mapView) {
         if (mapView == null) {
@@ -480,15 +531,10 @@ internal fun TripMapPreview(
         mapRef = null
         mapView?.getMapAsync { map ->
             mapRef = map
-            map.setStyle(Style.Builder().fromJson(previewStyleJson)) { styleReady = true }
-        }
-    }
-
-    // If the primary tiles fail, retry once with the fallback provider.
-    LaunchedEffect(mapFailed) {
-        if (mapFailed && previewProviderIndex == 0) {
-            mapFailed = false
-            previewProviderIndex = 1
+            map.setStyle(Style.Builder().fromJson(previewStyleJson)) {
+                styleReady = true
+                loadController.styleLoaded(mapAttempt)
+            }
         }
     }
 
@@ -522,7 +568,7 @@ internal fun TripMapPreview(
         }
     }
 
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))) {
+    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).testTag("tripMapPreview")) {
         if (mapView != null) {
             ReplaceableAndroidView(mapView, modifier = Modifier.fillMaxSize())
         } else {
@@ -532,14 +578,23 @@ internal fun TripMapPreview(
                 }
             }
         }
-        if (validTargets.isEmpty() || mapFailed) {
+        // Zero-size marker: the screenshot test waits for this tag instead of
+        // guessing with a fixed sleep. It appears once the map reaches any
+        // terminal load state (LOADED, FAILED or TIMED_OUT) and draws nothing.
+        if (loadController.phase == MapLoadPhase.LOADED ||
+            loadController.phase == MapLoadPhase.FAILED ||
+            loadController.phase == MapLoadPhase.TIMED_OUT
+        ) {
+            Box(Modifier.size(0.dp).testTag("tripMapSettled"))
+        }
+        if (validTargets.isEmpty() || loadController.phase == MapLoadPhase.FAILED || loadController.phase == MapLoadPhase.TIMED_OUT) {
             Surface(
                 Modifier.align(Alignment.TopCenter).padding(10.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Text(
-                    if (mapFailed) "تعذّر تحميل بعض خريطة OpenStreetMap؛ تحقق من الاتصال."
+                    if (loadController.phase == MapLoadPhase.FAILED || loadController.phase == MapLoadPhase.TIMED_OUT) "تعذّر تحميل بعض خريطة OpenStreetMap؛ تحقق من الاتصال."
                     else "لا توجد نقطة وصول بإحداثيات صالحة لهذه الوجهة بعد.",
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.labelMedium,

@@ -65,7 +65,7 @@ class RedesignScreenshotInstrumentedTest {
             compose.onNodeWithTag("travelList").performScrollToNode(hasText("شراء قهوة وحليب"))
             compose.onNodeWithText("شراء قهوة وحليب").assertIsDisplayed()
             compose.onNodeWithTag("travelList").performScrollToIndex(0)
-            android.os.SystemClock.sleep(1_500) // Only lets native map drawing settle; network is not an assertion.
+            waitForTripMapSettled()
             capture("03-travel.png")
 
             compose.onNodeWithTag("navigation_3").performClick()
@@ -214,6 +214,31 @@ class RedesignScreenshotInstrumentedTest {
         }
     }
 
+    /**
+     * The trip map loads its style and tiles asynchronously in native MapLibre
+     * code that Compose idling does not track, so the old fixed 1,500 ms sleep
+     * raced the first rendered frame: on slower emulators (API 35) the
+     * screenshot was taken before the style had even loaded — no logo, no
+     * geofence circle, no markers — while API 26 usually won the race. Wait
+     * for the map to report a terminal load state (LOADED, FAILED or
+     * TIMED_OUT) via the "tripMapSettled" marker instead. If it never settles
+     * within the budget, capture anyway so the screenshot — not a test
+     * timeout — shows the failure. Network is not an assertion.
+     */
+    private fun waitForTripMapSettled() {
+        val deadline = android.os.SystemClock.uptimeMillis() + TRIP_MAP_SETTLE_TIMEOUT_MS
+        var settled = false
+        while (!settled && android.os.SystemClock.uptimeMillis() < deadline) {
+            settled = compose.onAllNodesWithTag("tripMapSettled").fetchSemanticsNodes().isNotEmpty()
+            if (!settled) android.os.SystemClock.sleep(250)
+        }
+        if (!settled) {
+            Log.w(SCREENSHOT_LOG_TAG, "Trip map did not settle within ${TRIP_MAP_SETTLE_TIMEOUT_MS}ms; capturing anyway")
+        }
+        // One short settle so the final frame is drawn after the LOADED signal.
+        android.os.SystemClock.sleep(500)
+    }
+
     private fun capture(fileName: String) {
         compose.waitForIdle()
         val bitmap = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
@@ -246,6 +271,12 @@ class RedesignScreenshotInstrumentedTest {
 
     private companion object {
         const val TIMEOUT_MS = 20_000L
+        /**
+         * Worst case for the trip map to settle: the 25s load timeout on OSM,
+         * then the same again on the CARTO retry (probe usually short-circuits
+         * the unreachable case in ~6s). 60s fits inside the test's 180s budget.
+         */
+        const val TRIP_MAP_SETTLE_TIMEOUT_MS = 60_000L
         const val PLACE_ID = "redesign-screenshot-fixture-place"
         const val ERRAND_COFFEE_ID = "redesign-screenshot-fixture-coffee"
         const val ERRAND_MEDICINE_ID = "redesign-screenshot-fixture-medicine"
