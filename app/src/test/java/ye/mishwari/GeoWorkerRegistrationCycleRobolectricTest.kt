@@ -197,7 +197,7 @@ class GeoWorkerRegistrationCycleRobolectricTest {
         val exhaustedWorker = TestListenableWorkerBuilder<GeoWorker>(app).setRunAttemptCount(3).build()
         assertEquals(ListenableWorker.Result.failure(), exhaustedWorker.doWork())
         assertEquals("", dao.getSetting(GeoWorker.GEO_FINGERPRINT_SETTING))
-        assertEquals("error:google:1000:GEOFENCE_NOT_AVAILABLE", dao.getSetting(GeoWorker.GEO_STATUS_SETTING))
+        assertEquals("error_final:google:1000:GEOFENCE_NOT_AVAILABLE", dao.getSetting(GeoWorker.GEO_STATUS_SETTING))
     }
 
     @Test fun productionTransportRejectsMissingPermissionBeforeCallingGoogle() = runBlocking {

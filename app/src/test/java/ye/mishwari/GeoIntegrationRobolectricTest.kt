@@ -23,7 +23,7 @@ import ye.mishwari.data.MishwariDatabase
 import ye.mishwari.geo.GeoReceiver
 import ye.mishwari.geo.GeoFenceIdentity
 
-/** Tests synthetic ENTER/EXIT delivery, not the Google service real location detection. */
+/** Tests synthetic ENTER/EXIT delivery, not the Google service's real location detection. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class GeoIntegrationRobolectricTest {
